@@ -549,15 +549,20 @@ function shown(object) {
 
 export async function createWorld(canvas, map, onProgress) {
   const coarseDisplay = window.matchMedia("(pointer: coarse)").matches;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarseDisplay ? 1.25 : 1.75));
+  const cores = navigator.hardwareConcurrency || 8;
+  const memory = navigator.deviceMemory || 8;
+  const weakGpu = coarseDisplay || memory <= 4 || cores <= 4;
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, weakGpu ? 1 : 1.75);
+  let slowFrames = 0;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !weakGpu, powerPreference: "high-performance", preserveDrawingBuffer: false });
+  renderer.setPixelRatio(pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.setClearColor(0xc5dff0);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = weakGpu ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   scene.environment = createReflectionEnvironment(renderer);
@@ -581,7 +586,7 @@ export async function createWorld(canvas, map, onProgress) {
   const sun = new THREE.DirectionalLight(0xfff6e4, 1.65);
   sun.position.set(8, 9.5, 4.5);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(coarseDisplay ? 1024 : 2048, coarseDisplay ? 1024 : 2048);
+  sun.shadow.mapSize.set(weakGpu ? 1024 : 2048, weakGpu ? 1024 : 2048);
   sun.shadow.camera.near = 0.5;
   sun.shadow.camera.far = 32;
   sun.shadow.camera.left = -11;
@@ -790,6 +795,13 @@ export async function createWorld(canvas, map, onProgress) {
     depthWrite: false
   });
   const dropPiece = (runner, phase, parent, bag, floorY, material) => {
+    const cap = material ? 40 : 70;
+    if (bag.length >= cap) {
+      let idx = bag.findIndex((scrap) => !scrap.on);
+      if (idx < 0) idx = 0;
+      const old = bag.splice(idx, 1)[0];
+      parent.remove(old.mesh);
+    }
     const mesh = new THREE.Mesh(
       material ? scrapGeos[0] : scrapGeos[bag.length % scrapGeos.length],
       material || runner.children[0].material
@@ -1337,17 +1349,12 @@ export async function createWorld(canvas, map, onProgress) {
     glass.customProgramCacheKey = () => "desk-pink-white";
     return glass;
   };
-  const traceEdges = (model) => {
-    model.traverse((obj) => {
-      if (!obj.isMesh || !obj.geometry) return;
-      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 32), furnitureEdge);
-      lines.raycast = () => {};
-      obj.add(lines);
-    });
-  };
-  modelUpgrades.forEach((upgrade) => {
+  const applyUpgrade = (index) => {
+    const upgrade = modelUpgrades[index];
+    if (!upgrade) return;
     const wrap = wraps[upgrade.role];
-    if (!wrap) return;
+    const next = () => applyUpgrade(index + 1);
+    if (!wrap) { next(); return; }
     loadGltf(`models/runtime/${upgrade.file}.glb?v=2`).then((gltf) => {
       const model = gltf.scene;
       fitToHeight(model, upgrade.height);
@@ -1382,21 +1389,42 @@ export async function createWorld(canvas, map, onProgress) {
         });
         obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
       });
-      if (upgrade.role === "desk" || upgrade.role === "bed") traceEdges(model);
-      const glyphs = makeGlyphLayer(model, upgrade.role === "bed" || upgrade.role === "desk" ? 1800 : 1400);
-      glyphs.visible = false;
-      wrap.clear();
-      wrap.add(model, glyphs);
-      wrap.userData.solid = model;
-      wrap.userData.glyphs = glyphs;
-      tag(wrap, upgrade.role, LABELS[upgrade.role]);
-      addHitBox(wrap);
-      if (upgrade.role === "mirror") {
-        fitDrawPlane();
-        if (mode === "room4") frameMirror(false);
+      const finish = () => {
+        const glyphs = makeGlyphLayer(model, upgrade.role === "bed" || upgrade.role === "desk" ? 1800 : 1400);
+        glyphs.visible = false;
+        wrap.clear();
+        wrap.add(model, glyphs);
+        wrap.userData.solid = model;
+        wrap.userData.glyphs = glyphs;
+        tag(wrap, upgrade.role, LABELS[upgrade.role]);
+        addHitBox(wrap);
+        if (upgrade.role === "mirror") {
+          fitDrawPlane();
+          if (mode === "room4") frameMirror(false);
+        }
+        setTimeout(next, 0);
+      };
+      if (upgrade.role !== "desk" && upgrade.role !== "bed") {
+        finish();
+        return;
       }
-    }).catch((err) => console.warn(`Model upgrade kept fallback: ${upgrade.role}`, err));
-  });
+      const edgeMeshes = [];
+      model.traverse((obj) => { if (obj.isMesh && obj.geometry) edgeMeshes.push(obj); });
+      const traceNext = () => {
+        const obj = edgeMeshes.pop();
+        if (!obj) { finish(); return; }
+        const lines = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 32), furnitureEdge);
+        lines.raycast = () => {};
+        obj.add(lines);
+        setTimeout(traceNext, 0);
+      };
+      traceNext();
+    }).catch((err) => {
+      console.warn(`Model upgrade kept fallback: ${upgrade.role}`, err);
+      setTimeout(next, 0);
+    });
+  };
+  applyUpgrade(0);
 
   if (onProgress) onProgress(1);
   let introWarm = false;
@@ -1583,6 +1611,7 @@ export async function createWorld(canvas, map, onProgress) {
     const height = view ? view.height : window.innerHeight;
     camera.aspect = width / Math.max(height, 1);
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height);
   }
 
@@ -1917,6 +1946,18 @@ export async function createWorld(canvas, map, onProgress) {
     },
     update(pointer) {
       const raw = clock.getDelta();
+      if (raw > 0.048) slowFrames += 1;
+      else slowFrames = Math.max(0, slowFrames - 1);
+      if (slowFrames >= 12 && pixelRatio > 1) {
+        pixelRatio = Math.max(1, Math.round((pixelRatio - 0.25) * 100) / 100);
+        if (sun.shadow.mapSize.x > 1024) {
+          sun.shadow.mapSize.set(1024, 1024);
+          if (sun.shadow.map) sun.shadow.map.dispose();
+          sun.shadow.map = null;
+        }
+        resize();
+        slowFrames = 0;
+      }
       frameAcc += raw;
       if (frameAcc < 0.033) return;
       const dt = Math.min(frameAcc, 0.05);

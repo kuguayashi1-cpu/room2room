@@ -2,7 +2,7 @@ import { ST, story, loadStory, saveStory, clearStory } from "./story.js?v=41";
 import { remainingMs, formatTime } from "./timer.js?v=41";
 import { audio } from "./audio.js?v=39";
 import { loadAssetMap } from "./assets.js?v=14";
-import { createWorld } from "./world.js?v=75";
+import { createWorld } from "./world.js?v=76";
 import { QUESTIONS, maybeSystemMessage } from "./content.js?v=34";
 import * as ui from "./ui.js?v=50";
 
@@ -27,7 +27,7 @@ async function boot() {
     setTimeout(() => document.body.classList.remove("shake"), 560);
   };
   ui.setLoadProgress(1);
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   ui.hideLoad();
   const wakeIntro = () => { if (world) world.warmIntro(); };
   if (window.requestIdleCallback) window.requestIdleCallback(wakeIntro, { timeout: 900 });
