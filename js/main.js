@@ -2,7 +2,7 @@ import { ST, story, loadStory, saveStory, clearStory } from "./story.js?v=41";
 import { remainingMs, formatTime } from "./timer.js?v=41";
 import { audio } from "./audio.js?v=39";
 import { loadAssetMap } from "./assets.js?v=14";
-import { createWorld } from "./world.js?v=73";
+import { createWorld } from "./world.js?v=74";
 import { QUESTIONS, maybeSystemMessage } from "./content.js?v=34";
 import * as ui from "./ui.js?v=50";
 

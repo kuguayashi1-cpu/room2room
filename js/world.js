@@ -1312,12 +1312,53 @@ export async function createWorld(canvas, map, onProgress) {
       side: THREE.DoubleSide
     });
   };
+  const traceEdges = (model) => {
+    model.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry) return;
+      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 32), treeEdge);
+      lines.raycast = () => {};
+      lines.renderOrder = 4;
+      obj.add(lines);
+    });
+  };
+  const pinkWhiteGlass = () => {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: 0xfff8fb,
+      roughness: 0.1,
+      metalness: 0.0,
+      transmission: 0.72,
+      thickness: 0.36,
+      ior: 1.3,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      envMapIntensity: 1.15,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.18,
+      side: THREE.DoubleSide
+    });
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPink = { value: new THREE.Color(0xffb4d4) };
+      shader.uniforms.uWhite = { value: new THREE.Color(0xfff8fb) };
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vDeskWorld;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvDeskWorld = (modelMatrix * vec4(position, 1.0)).xyz;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vDeskWorld;\nuniform vec3 uPink;\nuniform vec3 uWhite;")
+        .replace(
+          "#include <color_fragment>",
+          "#include <color_fragment>\n\tfloat deskH = clamp(vDeskWorld.y / 2.45, 0.0, 1.0);\n\tdiffuseColor.rgb = mix(uPink, uWhite, smoothstep(0.05, 0.92, deskH));"
+        );
+    };
+    return mat;
+  };
   modelUpgrades.forEach((upgrade) => {
     const wrap = wraps[upgrade.role];
     if (!wrap) return;
     loadGltf(`models/runtime/${upgrade.file}.glb?v=2`).then((gltf) => {
       const model = gltf.scene;
       fitToHeight(model, upgrade.height);
+      const deskGlass = upgrade.role === "desk" ? pinkWhiteGlass() : null;
       model.traverse((obj) => {
         if (!obj.isMesh) return;
         obj.castShadow = true;
@@ -1326,6 +1367,7 @@ export async function createWorld(canvas, map, onProgress) {
         const look = glassLook[upgrade.role];
         const nextMats = source.map((mat) => {
           if (!mat) return mat;
+          if (deskGlass) return deskGlass;
           if (look) return asGlass(mat, look[0], look[1], look[2]);
           mat.envMapIntensity = 0.62;
           if (upgrade.role === "mirror") {
@@ -1348,15 +1390,7 @@ export async function createWorld(canvas, map, onProgress) {
         });
         obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
       });
-      if (upgrade.role === "desk") {
-        model.traverse((obj) => {
-          if (!obj.isMesh || !obj.geometry) return;
-          const lines = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 32), treeEdge);
-          lines.raycast = () => {};
-          lines.renderOrder = 4;
-          obj.add(lines);
-        });
-      }
+      if (upgrade.role === "desk" || upgrade.role === "bed") traceEdges(model);
       const glyphs = makeGlyphLayer(model, upgrade.role === "bed" || upgrade.role === "desk" ? 1800 : 1400);
       glyphs.visible = false;
       wrap.clear();
