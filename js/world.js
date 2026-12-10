@@ -1018,6 +1018,7 @@ export async function createWorld(canvas, map, onProgress) {
   };
   const edgeMat = new THREE.LineBasicMaterial({ color: 0x3c4a44, transparent: true, opacity: 0.55, depthWrite: false });
   const treeEdge = new THREE.LineBasicMaterial({ color: 0x234033, transparent: true, opacity: 0.82, depthWrite: false });
+  const furnitureEdge = new THREE.LineBasicMaterial({ color: 0x7ea996, transparent: true, opacity: 0.72, depthWrite: false });
   Object.values(M).forEach((mat) => {
     if (!(mat.transmission > 0)) {
       mat.transparent = false;
@@ -1339,7 +1340,7 @@ export async function createWorld(canvas, map, onProgress) {
   const traceEdges = (model) => {
     model.traverse((obj) => {
       if (!obj.isMesh || !obj.geometry) return;
-      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 32), treeEdge);
+      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 32), furnitureEdge);
       lines.raycast = () => {};
       obj.add(lines);
     });
