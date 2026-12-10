@@ -736,12 +736,12 @@ export async function createWorld(canvas, map, onProgress) {
     color,
     roughness: 0.16,
     metalness: 0.02,
-    transmission: 0.55,
+    transmission: 0,
     thickness: 0.28,
     ior: 1.28,
     transparent: true,
     opacity: 0.8,
-    depthWrite: false,
+    depthWrite: true,
     clearcoat: 0.45,
     clearcoatRoughness: 0.22,
     emissive: new THREE.Color(color),
@@ -1016,8 +1016,8 @@ export async function createWorld(canvas, map, onProgress) {
     hammerWood: new THREE.MeshStandardMaterial({ color: 0x6b3d1a, roughness: 0.8 }),
     hammerMetal: new THREE.MeshStandardMaterial({ color: 0x616e7a, roughness: 0.32, metalness: 0.7 })
   };
-  const edgeMat = new THREE.LineBasicMaterial({ color: 0x3c4a44, transparent: true, opacity: 0.55 });
-  const treeEdge = new THREE.LineBasicMaterial({ color: 0x234033, transparent: true, opacity: 0.82 });
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x3c4a44, transparent: true, opacity: 0.55, depthWrite: false });
+  const treeEdge = new THREE.LineBasicMaterial({ color: 0x234033, transparent: true, opacity: 0.82, depthWrite: false });
   Object.values(M).forEach((mat) => {
     if (!(mat.transmission > 0)) {
       mat.transparent = false;
@@ -1035,7 +1035,6 @@ export async function createWorld(canvas, map, onProgress) {
     mesh.receiveShadow = true;
     const lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 14), lineMat);
     lines.raycast = () => {};
-    lines.renderOrder = 3;
     mesh.add(lines);
     return mesh;
   };
@@ -1312,45 +1311,38 @@ export async function createWorld(canvas, map, onProgress) {
       side: THREE.DoubleSide
     });
   };
+  const deskFade = (mat) => {
+    const glass = asGlass(mat, 0xfff4f8, 0.28, 0.22);
+    glass.map = null;
+    glass.color.set(0xfff7fb);
+    glass.emissive.set(0xffb0cc);
+    glass.emissiveIntensity = 0.14;
+    glass.roughness = 0.2;
+    glass.transmission = 0.22;
+    glass.thickness = 0.2;
+    glass.opacity = 0.22;
+    glass.depthWrite = false;
+    glass.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying float vDeskH;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvDeskH = (modelMatrix * vec4(position, 1.0)).y;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vDeskH;")
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          float h = smoothstep(0.12, 2.25, vDeskH);
+          diffuseColor.rgb = mix(vec3(1.0, 0.58, 0.76), vec3(1.0, 0.98, 0.99), h);
+          diffuseColor.a *= mix(1.0, 0.38, h);`);
+    };
+    glass.customProgramCacheKey = () => "desk-pink-white";
+    return glass;
+  };
   const traceEdges = (model) => {
     model.traverse((obj) => {
       if (!obj.isMesh || !obj.geometry) return;
       const lines = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 32), treeEdge);
       lines.raycast = () => {};
-      lines.renderOrder = 4;
       obj.add(lines);
     });
-  };
-  const pinkWhiteGlass = () => {
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: 0xfff8fb,
-      roughness: 0.1,
-      metalness: 0.0,
-      transmission: 0.72,
-      thickness: 0.36,
-      ior: 1.3,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-      envMapIntensity: 1.15,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.18,
-      side: THREE.DoubleSide
-    });
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uPink = { value: new THREE.Color(0xffb4d4) };
-      shader.uniforms.uWhite = { value: new THREE.Color(0xfff8fb) };
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vDeskWorld;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvDeskWorld = (modelMatrix * vec4(position, 1.0)).xyz;");
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vDeskWorld;\nuniform vec3 uPink;\nuniform vec3 uWhite;")
-        .replace(
-          "#include <color_fragment>",
-          "#include <color_fragment>\n\tfloat deskH = clamp(vDeskWorld.y / 2.45, 0.0, 1.0);\n\tdiffuseColor.rgb = mix(uPink, uWhite, smoothstep(0.05, 0.92, deskH));"
-        );
-    };
-    return mat;
   };
   modelUpgrades.forEach((upgrade) => {
     const wrap = wraps[upgrade.role];
@@ -1358,7 +1350,6 @@ export async function createWorld(canvas, map, onProgress) {
     loadGltf(`models/runtime/${upgrade.file}.glb?v=2`).then((gltf) => {
       const model = gltf.scene;
       fitToHeight(model, upgrade.height);
-      const deskGlass = upgrade.role === "desk" ? pinkWhiteGlass() : null;
       model.traverse((obj) => {
         if (!obj.isMesh) return;
         obj.castShadow = true;
@@ -1367,7 +1358,7 @@ export async function createWorld(canvas, map, onProgress) {
         const look = glassLook[upgrade.role];
         const nextMats = source.map((mat) => {
           if (!mat) return mat;
-          if (deskGlass) return deskGlass;
+          if (upgrade.role === "desk") return deskFade(mat);
           if (look) return asGlass(mat, look[0], look[1], look[2]);
           mat.envMapIntensity = 0.62;
           if (upgrade.role === "mirror") {
