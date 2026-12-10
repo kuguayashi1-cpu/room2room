@@ -732,9 +732,26 @@ export async function createWorld(canvas, map, onProgress) {
   ground.position.y = -0.015;
   ground.receiveShadow = true;
   room2.add(ground);
+  const glassBody = (color) => new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.16,
+    metalness: 0.02,
+    transmission: 0.55,
+    thickness: 0.28,
+    ior: 1.28,
+    transparent: true,
+    opacity: 0.8,
+    depthWrite: false,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.22,
+    emissive: new THREE.Color(color),
+    emissiveIntensity: 0.05,
+    side: THREE.DoubleSide,
+    envMapIntensity: 0.9
+  });
   const runners = [0xfff6ea, 0xff7a2a].map((color) => {
     const group = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color });
+    const mat = glassBody(color);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), mat);
     head.position.y = 1.22;
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.38, 4, 8), mat);
