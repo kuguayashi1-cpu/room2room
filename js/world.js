@@ -992,7 +992,6 @@ export async function createWorld(canvas, map, onProgress) {
     mattress: new THREE.MeshPhysicalMaterial({ color: 0xe7f0e4, roughness: 0.18, transmission: 0.48, thickness: 0.2, ior: 1.25, transparent: true, opacity: 0.55, depthWrite: false, clearcoat: 0.3, side: THREE.DoubleSide }),
     pillow: new THREE.MeshPhysicalMaterial({ color: 0xf6d2be, roughness: 0.16, transmission: 0.42, thickness: 0.18, ior: 1.25, transparent: true, opacity: 0.58, depthWrite: false, clearcoat: 0.35, side: THREE.DoubleSide }),
     desk: new THREE.MeshPhysicalMaterial({ color: 0xd09268, roughness: 0.2, transmission: 0.4, thickness: 0.16, ior: 1.28, transparent: true, opacity: 0.6, depthWrite: false, emissive: 0x8a4e2c, emissiveIntensity: 0.04, clearcoat: 0.35, side: THREE.DoubleSide }),
-    chair: new THREE.MeshPhysicalMaterial({ color: 0xc4a48a, roughness: 0.18, transmission: 0.36, thickness: 0.14, ior: 1.28, transparent: true, opacity: 0.55, depthWrite: false, clearcoat: 0.3, side: THREE.DoubleSide }),
     trunk: new THREE.MeshPhysicalMaterial({ color: 0x7ea36e, roughness: 0.12, transmission: 0.58, thickness: 0.35, ior: 1.28, transparent: true, opacity: 0.5, depthWrite: false, emissive: 0x2f6844, emissiveIntensity: 0.1, clearcoat: 0.55, side: THREE.DoubleSide }),
     leaf: new THREE.MeshPhysicalMaterial({ color: 0x9edc96, roughness: 0.05, transmission: 0.82, thickness: 0.9, ior: 1.25, transparent: true, opacity: 0.42, depthWrite: false, emissive: 0x3d9a5c, emissiveIntensity: 0.18, clearcoat: 0.85, side: THREE.DoubleSide }),
     rock: new THREE.MeshStandardMaterial({ color: 0x737a7a, roughness: 0.95 }),
@@ -1187,16 +1186,6 @@ export async function createWorld(canvas, map, onProgress) {
   });
   adopt(desk, "desk", room2);
 
-  const chair = new THREE.Group();
-  chair.position.set(1.85, 0, 1.05);
-  chair.scale.setScalar(0.52);
-  boxOf(chair, [0, 0.45, 0], [0.52, 0.09, 0.50], M.chair);
-  boxOf(chair, [0, 0.78, 0.24], [0.52, 0.70, 0.08], M.chair);
-  [[-0.20, -0.18], [0.20, -0.18], [-0.20, 0.18], [0.20, 0.18]].forEach((p) => {
-    cylOf(chair, [p[0], 0.22, p[1]], [0.07, 0.44, 0.07], M.woodDark);
-  });
-  room2.add(chair);
-
   const pillow = new THREE.Group();
   pillow.position.set(0.10, 0.08, 1.02);
   pillow.rotation.y = 0.30;
@@ -1342,6 +1331,15 @@ export async function createWorld(canvas, map, onProgress) {
         });
         obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
       });
+      if (upgrade.role === "desk") {
+        model.traverse((obj) => {
+          if (!obj.isMesh || !obj.geometry) return;
+          const lines = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 32), treeEdge);
+          lines.raycast = () => {};
+          lines.renderOrder = 4;
+          obj.add(lines);
+        });
+      }
       const glyphs = makeGlyphLayer(model, upgrade.role === "bed" || upgrade.role === "desk" ? 1800 : 1400);
       glyphs.visible = false;
       wrap.clear();
